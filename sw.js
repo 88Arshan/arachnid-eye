@@ -2,7 +2,7 @@
    The shell (page, scripts, styles, fonts, images) is saved at install; the version changes whenever the shell
    does, and old copies are dropped. Data (the encrypted notes and news, and lock.json) is fetched fresh when online
    and the last copy is used when offline; it is kept encrypted, as published. Other sites are never touched. */
-var VERSION = "798a6766f12d";
+var VERSION = "e3bd3eb574a4";
 var SHELL = ["./", "app.css", "app.js", "fonts/inter-latin-400-normal.woff2", "fonts/inter-latin-500-normal.woff2", "fonts/inter-latin-600-normal.woff2", "fonts/inter-latin-700-normal.woff2", "fonts/inter-latin-ext-400-normal.woff2", "fonts/inter-latin-ext-500-normal.woff2", "fonts/inter-latin-ext-600-normal.woff2", "fonts/inter-latin-ext-700-normal.woff2", "fonts/source-serif-4-latin-600-normal.woff2", "fonts/source-serif-4-latin-ext-600-normal.woff2", "img/emblem.png", "img/favicon-32.png", "img/favicon-64.png", "img/icon-192.png", "img/web-pc.webp", "img/web-phone.webp", "index.html", "manifest.webmanifest", "notes_app.css", "notes_app.js", "subjects_app.css", "subjects_app.js"];
 var CACHE = "arachnid-eye-shell-" + VERSION;
 var DATA = "arachnid-eye-data";

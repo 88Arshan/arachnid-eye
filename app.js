@@ -44,7 +44,11 @@
     document.title = TITLES[tab];
     if (scroll) window.scrollTo(0, 0);
   }
-  window.addEventListener("hashchange", function () { show(tabOf(location.hash), true); });
+  window.addEventListener("hashchange", function () {
+    var f = focusOf(location.hash);            /* a phone alert's link while the app is already open */
+    show(tabOf(location.hash), !f);
+    if (f) { FOCUS = f; if (NEWS) focusStory(); }
+  });
   show(tabOf(location.hash), false);
 
   /* ---------------------------------------------------------------- the lock */
@@ -235,6 +239,7 @@
 
   /* ---------------------------------------------------------------- News */
   var NEWS = null, LEVEL = "important";        /* opens on Alarm + Buzz; Tingle never pings, it is one tap away */
+  var FOCUS = focusOf(location.hash);          /* the story a phone alert was tapped for (gkengine/eye/notify.py) */
   var DAY = null;                              /* one day at a time (null = all days), newest first */
   function wants(x) { return LEVEL === "all" || (LEVEL === "important" ? x.level !== "tingle" : x.level === LEVEL); }
   var VERDICT = {
@@ -377,6 +382,7 @@
       var sec = h("section", "nday"), list = h("div", "nlist");
       days[d].forEach(function (x) {
         var row = h("article", "ni" + (x.not_exam ? " dim" : ""));
+        row.id = "story-" + x.id;
         var meta = add(h("p", "ni-meta"), h("span", "lvl " + x.level, x.level.charAt(0).toUpperCase() + x.level.slice(1)),
                        h("span", "tier " + (x.tier === "official" ? "official" : "reported"),
                          x.tier === "official" ? "Official" : "Reported"), h("span", null, x.outlet));
@@ -395,6 +401,78 @@
     });
     dayPager(feed);
   }
+  /* A tapped alert: #news/<story id>?t=title&o=outlet&u=source&d=day&h=time&l=level&r=tier. The story is shown
+     in its day with a glow; one the app doesn't have yet (alerts come all day, the News data with the 22:00
+     publish) is shown from the link itself, above the list, until it is closed. */
+  function focusOf(hash) {
+    var m = /^#?news\/(\d+)(?:\?(.*))?$/.exec(hash || "");
+    if (!m) return null;
+    var p = {};
+    try { new URLSearchParams(m[2] || "").forEach(function (v, k) { p[k] = v; }); } catch (e) { /* no details */ }
+    return { id: parseInt(m[1], 10), t: (p.t || "").slice(0, 300), o: (p.o || "").slice(0, 80), u: p.u || "",
+             d: /^\d{4}-\d{2}-\d{2}$/.test(p.d || "") ? p.d : "", h: /^\d{2}:\d{2}$/.test(p.h || "") ? p.h : "",
+             l: /^(alarm|buzz|tingle)$/.test(p.l || "") ? p.l : "", r: p.r === "official" ? "official" : "reported" };
+  }
+  function reduced() { return window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  function glow(el) {                          /* bring it to the middle of the screen, then let it shine */
+    el.classList.remove("focus");
+    el.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+    setTimeout(function () { void el.offsetWidth; el.classList.add("focus"); }, reduced() ? 0 : 280);
+  }
+  function justIn(f) {
+    var box = document.getElementById("news-focus");
+    box.textContent = "";
+    var card = h("section", "just-in");
+    card.setAttribute("aria-label", "The story from your alert");
+    var head = add(h("div", "ji-head"), h("p", "ji-label", "From your alert"));
+    var close = h("button", "ji-x", "×");
+    close.type = "button";
+    close.setAttribute("aria-label", "Close");
+    close.addEventListener("click", function () {
+      card.classList.add("gone");
+      setTimeout(function () { box.textContent = ""; }, reduced() ? 0 : 220);
+    });
+    add(head, close);
+    var row = h("article", "ni");
+    var lv = f.l || "buzz";
+    var meta = add(h("p", "ni-meta"), h("span", "lvl " + lv, lv.charAt(0).toUpperCase() + lv.slice(1)),
+                   h("span", "tier " + f.r, f.r === "official" ? "Official" : "Reported"), f.o ? h("span", null, f.o) : null,
+                   f.d ? h("span", null, dayLabel(f.d)) : null);
+    var title = h("h3", "ni-title"), url = safeUrl(f.u);
+    if (url) {
+      var a = h("a", null, f.t);
+      a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      add(title, a);
+    } else title.textContent = f.t;
+    var foot = add(h("p", "ni-foot"), h("span", "verdict wait", "In the News list after tonight's publish"));
+    add(row, h("div", "ni-time", f.h || ""), add(h("div"), meta, title, foot));
+    add(card, head, add(h("div", "nlist"), row));
+    add(box, card);
+    glow(row);
+  }
+  function focusStory() {
+    var f = FOCUS;
+    FOCUS = null;
+    if (!f || !NEWS) return;
+    try { history.replaceState(null, "", location.pathname + location.search + "#news"); } catch (e) { /* kept */ }
+    var box = document.getElementById("news-focus");
+    if (box) box.textContent = "";
+    var item = NEWS.items.filter(function (x) { return x.id === f.id; })[0];
+    if (item) {
+      if (!wants(item)) LEVEL = "all";
+      DAY = item.day;
+      renderNews();
+      var el = document.getElementById("story-" + item.id);
+      if (el) glow(el);
+      return;
+    }
+    if (f.t && box) { justIn(f); return; }
+    if (box) {
+      var e = add(h("div", "empty-state"), h("h2", null, "That story isn't in the app yet"),
+                  h("p", null, "It comes with tonight's publish. The alert itself has its link."));
+      add(box, e);
+    }
+  }
   function loadNews() {
     openData("data/news.bin").then(function (n) {
       NEWS = n;
@@ -406,6 +484,7 @@
       var gen = n.generated || "", c = dayCounts(), days = allDays();
       if (DAY === gen.slice(0, 10) && parseInt(gen.slice(11, 13), 10) < 12 && c[days[1]]) DAY = days[1];
       renderNews();
+      if (FOCUS) focusStory();
     }).catch(function () {
       var feed = document.getElementById("news-feed");
       feed.textContent = "";

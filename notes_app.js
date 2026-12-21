@@ -1,7 +1,10 @@
 /* Arachnid Eye notes renderer: draws the notes a week at a time. Shared by the preview page (all notes in
    <script id="notes-data">, mounted at once) and the app (ArachnidNotes.mount(index, {loadMonth}): each month is
    fetched when opened). Everything from a source goes in with textContent: never parsed as HTML.
-   Weeks are the month's own: 1-7, 8-14, 15-21, 22-28, 29-end (a note dated outside its month goes in the nearest). */
+   Weeks are the month's own: 1-7, 8-14, 15-21, 22-28, 29-end (a note dated outside its month goes in the nearest).
+   Filters: month, week, category, core / mini, not in Anki, firsts, search, and (21 Dec 2026) state or UT, country,
+   ministry and person from each note's clean names (n.f, gkengine/notes/facets.py). A note's "In Anki" opens its
+   cards: their questions, a search to paste into Anki, and in the laptop's Arachnid Eye window "Open in Anki". */
 (function () {
   "use strict";
   var DATA, NOTES, MONTHS, SECTIONS, SKIPPED, SEC, OPTS, LOADED, mounted = false;
@@ -9,7 +12,13 @@
   var WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   var ALL = "all";
   var S = { month: "", week: ALL, section: "", q: "", core: true, useful: true,
-            notAnki: false, firsts: false, weekBeforeSearch: null };
+            notAnki: false, firsts: false, weekBeforeSearch: null, f: { st: "", co: "", mi: "", pe: "" } };
+  var FACETS = [["st", "States and UTs", "state"], ["co", "Countries and territories", "country"],
+                ["mi", "Ministries", "ministry"], ["pe", "People", "person"]];
+  var FACET_SHOW = 10;                         /* chips a group shows before "Show all" (8 on a phone) */
+  var IN_APP = /QtWebEngine/.test(navigator.userAgent || "");    /* the laptop's Arachnid Eye window */
+  var SVG = "http://www.w3.org/2000/svg";
+  var shownAll = {};                           /* facet groups opened to all their chips */
 
   function h(tag, cls, text) {
     var e = document.createElement(tag);
@@ -94,10 +103,115 @@
       add(src, a);
     } else add(src, h("span", null, n.outlet));
     var ak = n.anki || { "in": 0 };
-    var anki = h("span", "anki " + (ak["in"] ? "in" : "out"),
-                 ak["in"] ? "In Anki: " + plural(ak["in"], "card", "cards") : "Not in Anki yet");
-    if (ak.q && ak.q.length) anki.title = ak.q.join("\n");
-    return [src, anki];
+    if (!ak["in"]) return [src, h("span", "anki out", "Not in Anki yet")];
+    var btn = h("button", "anki in");
+    btn.type = "button";
+    btn.setAttribute("aria-expanded", "false");
+    add(btn, h("span", null, "In Anki: " + plural(ak["in"], "card", "cards")), chevron());
+    btn._note = n;
+    return [src, btn];
+  }
+
+  /* ---------------------------------------------------------------- a note's Anki cards */
+  function chevron() {
+    var s = document.createElementNS(SVG, "svg"), p = document.createElementNS(SVG, "path");
+    s.setAttribute("viewBox", "0 0 16 16");
+    s.setAttribute("aria-hidden", "true");
+    s.setAttribute("class", "chev");
+    p.setAttribute("d", "M4 6l4 4 4-4");
+    s.appendChild(p);
+    return s;
+  }
+  function ankiQuery(ids) {                    /* every card carries the tag gke_fact_<id> (gkengine/anki.py) */
+    return "deck:* (" + ids.map(function (i) { return "tag:gke_fact_" + i; }).join(" OR ") + ")";
+  }
+  function copyText(text) {
+    function old() {                           /* no clipboard API (a page opened from a file, an old browser) */
+      return new Promise(function (resolve, reject) {
+        var t = h("textarea");
+        t.value = text;
+        t.setAttribute("readonly", "");
+        t.style.cssText = "position:fixed;top:-1000px;opacity:0";
+        document.body.appendChild(t);
+        t.select();
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        document.body.removeChild(t);
+        if (ok) resolve(); else reject(new Error("copy"));
+      });
+    }
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).catch(old);
+    return old();
+  }
+  var ankiMsgEl = null;                        /* where the laptop app's answer to "Open in Anki" goes */
+  window.aeAnkiResult = function (ok, text) {
+    if (!ankiMsgEl || !document.body.contains(ankiMsgEl)) return;
+    ankiMsgEl.textContent = text;
+    ankiMsgEl.className = "anki-msg " + (ok ? "good" : "bad");
+  };
+  function ankiDrawer(n) {
+    var ak = n.anki, ids = ak.ids || [];
+    var box = h("div", "anki-drawer"), inner = h("div", "anki-in");
+    box.setAttribute("role", "region");
+    box.setAttribute("aria-label", "This note's Anki cards");
+    var list = h("ol", "anki-list");
+    (ak.q || []).forEach(function (line) {
+      var cut = line.lastIndexOf(" → ");
+      var li = h("li");
+      add(li, h("span", "q", cut > 0 ? line.slice(0, cut) : line));
+      if (cut > 0) add(li, h("span", "a", line.slice(cut + 3)));
+      add(list, li);
+    });
+    add(inner, list);
+    var more = ak["in"] - (ak.q || []).length;
+    if (more > 0) add(inner, h("p", "anki-more", "and " + plural(more, "more card", "more cards") + " in Anki"));
+    if (ids.length) {
+      var acts = h("div", "anki-acts"), msg = h("span", "anki-msg");
+      msg.setAttribute("aria-live", "polite");
+      if (IN_APP) {
+        var open = h("a", "anki-btn primary", "Open in Anki");
+        open.href = "arachnid://ankicards?ids=" + ids.join(",");
+        open.addEventListener("click", function () {
+          ankiMsgEl = msg;
+          msg.className = "anki-msg";
+          msg.textContent = "Opening Anki's browser…";
+        });
+        add(acts, open);
+      }
+      var copy = h("button", "anki-btn", "Copy Anki search");
+      copy.type = "button";
+      copy.title = ankiQuery(ids);
+      copy.addEventListener("click", function () {
+        copyText(ankiQuery(ids)).then(function () {
+          copy.textContent = "Copied";
+          copy.classList.add("done");
+          msg.className = "anki-msg";
+          msg.textContent = "Paste it into the search box of Anki's Browse.";
+          setTimeout(function () { copy.textContent = "Copy Anki search"; copy.classList.remove("done"); }, 1800);
+        }, function () {
+          msg.className = "anki-msg bad";
+          msg.textContent = "Couldn't copy. The search is: " + ankiQuery(ids);
+        });
+      });
+      add(acts, copy, msg);
+      add(inner, acts);
+    }
+    add(box, inner);
+    return box;
+  }
+  function wireAnki(btn, host, after) {        /* the "In Anki" button opens the drawer under the note's footer */
+    if (!btn || !btn._note) return;
+    var drawer = null;
+    btn.addEventListener("click", function () {
+      var open = btn.getAttribute("aria-expanded") !== "true";
+      if (!drawer) {
+        drawer = ankiDrawer(btn._note);
+        host.insertBefore(drawer, after ? after.nextSibling : null);
+        void drawer.offsetHeight;              /* laid out closed first, so opening slides */
+      }
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      drawer.classList.toggle("open", open);
+    });
   }
 
   function card(n) {
@@ -129,7 +243,8 @@
     }
     if (SEC[n.section]) add(tags, h("span", "tag", SEC[n.section][2]));
     (n.places || []).forEach(function (p) { add(tags, h("span", "tag", p)); });
-    if (n.ministry) add(tags, h("span", "tag", n.ministry));
+    var mins = n.f && n.f.mi && n.f.mi.length ? n.f.mi : (n.ministry ? [n.ministry] : []);   /* the clean name */
+    mins.forEach(function (m) { add(tags, h("span", "tag", m)); });
     if (tags.childNodes.length) add(inner, tags);
     if (DATA.compare && n.dropped && n.dropped.length) {
       add(inner, h("p", "dropped", "Left out (not checkable): " + n.dropped.map(function (d) {
@@ -141,6 +256,7 @@
     if (n.replaced_by) add(foot, h("span", "replaced", "Replaced by " + n.replaced_by.title + " (" +
                                    fmtDay(n.replaced_by.day) + ")"));
     add(art, inner, foot);
+    wireAnki(sb[1], art, foot);
     if (n.compare) {
       var det = h("details", "compare");
       add(det, h("summary", null, "Local AI's mini note for the same story"), fieldList(n.compare.fields || []));
@@ -166,12 +282,15 @@
     if (n.superlative) add(x, h("span", null, "First / record"));
     if (n.replaced_by) add(x, h("span", null, "Replaced by " + n.replaced_by.title));
     add(row, x);
+    wireAnki(sb[1], row);
     return row;
   }
 
   /* ---------------------------------------------------------------- filters */
   function hay(n) {
-    var parts = [n.title, n.headline, n.tlabel, n.outlet, n.ministry].concat(n.places || [], n.people || []);
+    var f = n.f || {};
+    var parts = [n.title, n.headline, n.tlabel, n.outlet, n.ministry].concat(n.places || [], n.people || [],
+                                                                              f.st || [], f.co || [], f.mi || [], f.pe || []);
     (n.fields || []).forEach(function (f) { parts.push(f.v); });
     return parts.join(" ").toLowerCase();
   }
@@ -189,6 +308,10 @@
     if (!n.core && !S.useful) return false;
     if (S.notAnki && n.anki && n.anki["in"]) return false;
     if (S.firsts && !n.superlative) return false;
+    for (var k = 0; k < FACETS.length; k++) {
+      var key = FACETS[k][0], want = S.f[key];
+      if (want && !skip[key] && (!n.f || !n.f[key] || n.f[key].indexOf(want) < 0)) return false;
+    }
     if (S.q) {
       var words = S.q.toLowerCase().split(/\s+/).filter(Boolean);
       for (var i = 0; i < words.length; i++) if (n._hay.indexOf(words[i]) < 0) return false;
@@ -250,7 +373,7 @@
     var all = h("button", "chip-btn", "All");
     all.type = "button";
     all.setAttribute("aria-pressed", S.section ? "false" : "true");
-    all.addEventListener("click", function () { S.section = ""; render(); });
+    all.addEventListener("click", function () { S.section = ""; render(); swapFeed(); });
     add(box, all);
     SECTIONS.forEach(function (s) {
       if (!counts[s[0]] && S.section !== s[0]) return;
@@ -258,9 +381,162 @@
       b.type = "button";
       add(b, h("span", "n", String(counts[s[0]] || 0)));
       b.setAttribute("aria-pressed", S.section === s[0] ? "true" : "false");
-      b.addEventListener("click", function () { S.section = S.section === s[0] ? "" : s[0]; render(); });
+      b.addEventListener("click", function () { S.section = S.section === s[0] ? "" : s[0]; render(); swapFeed(); });
       add(box, b);
     });
+  }
+
+  /* ---------------------------------------------------------------- state, country, ministry, person */
+  var facetBtn, facetBadge, facetPanel, facetIn, facetPills;
+  function facetCount() {
+    return FACETS.filter(function (f) { return S.f[f[0]]; }).length;
+  }
+  function facetValues(key) {                  /* [[name, count]] in this month under the other filters */
+    var c = {}, skip = {};
+    skip[key] = true;
+    NOTES.forEach(function (n) {
+      if (!n.f || !n.f[key] || !pass(n, skip)) return;
+      n.f[key].forEach(function (v) { c[v] = (c[v] || 0) + 1; });
+    });
+    if (S.f[key] && !c[S.f[key]]) c[S.f[key]] = 0;          /* the chosen one stays, even at 0, to be undone */
+    return Object.keys(c).map(function (v) { return [v, c[v]]; })
+      .sort(function (a, b) { return b[1] - a[1] || a[0].localeCompare(b[0]); });
+  }
+  function setFacet(key, value) {
+    S.f[key] = S.f[key] === value ? "" : value;
+    render();
+    swapFeed();
+  }
+  function clearFacets() {
+    FACETS.forEach(function (f) { S.f[f[0]] = ""; });
+    render();
+    swapFeed();
+  }
+  function still() { return window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  function openPanel(open) {                   /* slides open; once shut it takes no room at all */
+    facetBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    facetPanel.setAttribute("aria-hidden", open ? "false" : "true");
+    if ("inert" in facetPanel) facetPanel.inert = !open;
+    if (open) {
+      facetPanel.classList.remove("shut");
+      void facetPanel.offsetHeight;
+      facetPanel.classList.add("open");
+    } else {
+      facetPanel.classList.remove("open");
+      if (still()) facetPanel.classList.add("shut");
+    }
+  }
+  function facetGroups() {
+    facetIn.textContent = "";
+    var month = monthLabel(S.month);
+    FACETS.forEach(function (f) {
+      var key = f[0], vals = facetValues(key), g = h("section", "fg");
+      var head = add(h("h3", "fg-h"), document.createTextNode(f[1]));
+      if (vals.length) add(head, h("span", "n", String(vals.length)));
+      add(g, head);
+      if (!vals.length) {
+        add(g, h("p", "fg-none", "None in " + month + " under these filters."));
+        add(facetIn, g);
+        return;
+      }
+      var show = window.matchMedia && matchMedia("(max-width: 700px)").matches ? FACET_SHOW - 2 : FACET_SHOW;
+      var box = h("div", "fchips"), all = shownAll[key] || vals.length <= show + 2;
+      vals.forEach(function (v, i) {
+        if (!all && i >= show && S.f[key] !== v[0]) return;
+        var b = add(h("button", "chip-btn fchip", v[0]), h("span", "n", String(v[1])));
+        b.type = "button";
+        b.setAttribute("aria-pressed", S.f[key] === v[0] ? "true" : "false");
+        b.addEventListener("click", function () { setFacet(key, v[0]); });
+        add(box, b);
+      });
+      add(g, box);
+      if (!all) {
+        var more = h("button", "fg-more", "Show all " + vals.length);
+        more.type = "button";
+        more.addEventListener("click", function () { shownAll[key] = true; facetGroups(); });
+        add(g, more);
+      }
+      add(facetIn, g);
+    });
+  }
+  function facetBar() {                        /* what is on, each undone with one tap (a pill stays put while on) */
+    var on = FACETS.filter(function (f) { return S.f[f[0]]; }), have = {};
+    Array.prototype.forEach.call(facetPills.querySelectorAll(".pill"), function (el) {
+      var k = el.getAttribute("data-k");
+      if (S.f[k] === el.getAttribute("data-v")) have[k] = true;
+      else facetPills.removeChild(el);
+    });
+    var clear = facetPills.querySelector(".pill-clear");
+    if (!clear) {
+      clear = h("button", "pill-clear", "Clear all");
+      clear.type = "button";
+      clear.addEventListener("click", clearFacets);
+      facetPills.appendChild(clear);
+    }
+    on.forEach(function (f) {
+      var key = f[0];
+      if (have[key]) return;
+      var b = add(h("button", "pill"), h("span", "pill-v", S.f[key]), h("span", "pill-x", "×"));
+      b.type = "button";
+      b.setAttribute("data-k", key);
+      b.setAttribute("data-v", S.f[key]);
+      b.setAttribute("aria-label", "Remove the " + f[2] + " filter: " + S.f[key]);
+      b.addEventListener("click", function () { S.f[key] = ""; render(); swapFeed(); });
+      facetPills.insertBefore(b, clear);
+    });
+    clear.hidden = on.length < 2;
+    facetPills.hidden = !on.length;
+    facetBadge.textContent = String(on.length);
+    facetBadge.hidden = !on.length;
+    facetBtn.classList.toggle("on", on.length > 0);
+  }
+  function facetUI() {
+    if (!facetBtn) return;
+    facetGroups();
+    facetBar();
+  }
+  function buildFacets() {                     /* the button, the panel and the bar of what is on */
+    var chips = document.getElementById("sections"), toggles = document.querySelector(".controls .toggles");
+    if (!chips || !toggles || facetBtn) return;
+    facetBtn = h("button", "tog more");
+    facetBtn.type = "button";
+    facetBtn.id = "t-more";
+    facetBadge = h("span", "badge", "0");
+    facetBadge.hidden = true;
+    add(facetBtn, h("span", null, "State, country, ministry, person"), facetBadge, chevron());
+    facetBtn.setAttribute("aria-controls", "facets");
+    add(toggles, facetBtn);
+    facetPanel = h("div", "facets");
+    facetPanel.id = "facets";
+    facetPanel.setAttribute("role", "region");
+    facetPanel.setAttribute("aria-label", "Filter by state, country, ministry or person");
+    facetIn = h("div", "facets-in");
+    add(facetPanel, add(h("div", "facets-clip"), facetIn));
+    facetPills = h("div", "facet-on");
+    facetPills.setAttribute("aria-label", "Filters on");
+    facetPills.hidden = true;
+    chips.parentNode.insertBefore(facetPanel, chips);
+    chips.parentNode.insertBefore(facetPills, chips);
+    facetPanel.classList.add("shut");
+    openPanel(false);
+    facetPanel.addEventListener("transitionend", function (e) {
+      if (e.target === facetPanel && e.propertyName === "margin-top" && !facetPanel.classList.contains("open")) {
+        facetPanel.classList.add("shut");      /* the slide (0.3 s, as the height) is over */
+      }
+    });
+    facetBtn.addEventListener("click", function () {
+      openPanel(facetBtn.getAttribute("aria-expanded") !== "true");
+    });
+    facetPanel.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { openPanel(false); facetBtn.focus(); }
+    });
+  }
+  function swapFeed() {                        /* the notes that answer a tap arrive with a short glide */
+    var main = document.getElementById("feed");
+    if (!main) return;
+    main.classList.remove("swap");
+    void main.offsetWidth;
+    main.classList.add("swap");
   }
 
   function weekStrip() {
@@ -289,6 +565,7 @@
     S.week = key;
     if (S.q) S.weekBeforeSearch = key;            /* a week picked while searching stays after the search */
     render();
+    swapFeed();
     if (scroll !== false) {                      /* back to the week's first day if we were further down */
       var strip = document.getElementById("weeks"), feed = document.getElementById("feed");
       var y = feed.getBoundingClientRect().top + window.pageYOffset - strip.offsetHeight;  /* the strip is sticky: */
@@ -319,6 +596,7 @@
   function render() {
     statsLine();
     sectionChips();
+    facetUI();
     weekStrip();
     var main = document.getElementById("feed");
     main.textContent = "";
@@ -334,6 +612,13 @@
           h("p", null, !NOTES.length ? "Notes appear here after the 22:00 run has rated this month's stories and " +
             "written the first ones." : other ? "Pick another week above, or turn a filter back on." :
             "Clear the search or turn a filter back on."));
+      if (NOTES.length && facetCount()) {
+        var cl = h("button", "anki-btn", facetCount() > 1 ? "Clear the state, country, ministry and person filters" :
+                   "Clear the " + FACETS.filter(function (f) { return S.f[f[0]]; })[0][2] + " filter");
+        cl.type = "button";
+        cl.addEventListener("click", clearFacets);
+        add(e, add(h("p", "empty-act"), cl));
+      }
       add(main, e);
       pager(main);
       return;
@@ -376,6 +661,7 @@
       S[key] = !S[key];
       b.setAttribute("aria-pressed", S[key] ? "true" : "false");
       render();
+      swapFeed();
     });
   }
 
@@ -409,7 +695,7 @@
     });
   }
 
-  function openMonth(ym, keepSearch) {
+  function openMonth(ym, keepSearch, quiet) {
     S.month = ym; S.section = "";
     render();
     return ensureMonth(ym).then(function () {
@@ -417,6 +703,7 @@
       S.week = S.q && keepSearch ? ALL : newestWeek();
       S.weekBeforeSearch = S.q ? newestWeek() : null;
       render();
+      if (!quiet) swapFeed();
       skippedList();
     }, function () {
       var main = document.getElementById("feed");
@@ -463,10 +750,11 @@
     toggle("t-useful", "useful");
     toggle("t-anki", "notAnki");
     toggle("t-first", "firsts");
+    buildFacets();
     var banner = document.getElementById("sample");
     if (banner) banner.hidden = !DATA.compare;
     if (!MONTHS.length) { render(); return; }
-    openMonth(S.month);
+    openMonth(S.month, false, true);
   }
 
   window.ArachnidNotes = { mount: mount };
