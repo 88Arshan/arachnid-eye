@@ -1,4 +1,5 @@
-/* Arachnid Eye app: the lock, tabs, data, the News tab, offline and install. The notes are drawn by notes_app.js.
+/* Arachnid Eye app: the lock, tabs, data, the News tab, offline and install. The notes are drawn by notes_app.js,
+   the subject notes by subjects_app.js.
    Everything from a source goes in with textContent: never parsed as HTML.
    The app is private: every data file is encrypted on the laptop (AES-256-GCM, gzip inside; the key comes from your
    passphrase through PBKDF2-SHA256, as in gkengine/webapp/lock.py). Nothing is loaded until it is unlocked; the key
@@ -174,6 +175,7 @@
     show(tabOf(location.hash), false);
     mountNotes(idx);
     loadNews();
+    loadSubjects();
   }
 
   /* ---------------------------------------------------------------- CA notes */
@@ -197,6 +199,38 @@
                                  skipped: [], compare: idx.compare, approved: idx.approved },
                                { loadMonth: function (ym) { return openData(monthFile(ym)); } });
     setTimeout(warmOffline, 2500);
+  }
+
+  /* ---------------------------------------------------------------- Subject notes */
+  var SUBJ = null;
+  function subjectFile(key) {
+    var s = (SUBJ.subjects || []).filter(function (x) { return x.key === key; })[0];
+    return s && s.file ? s.file + "?v=" + (s.hash || "") : null;
+  }
+  function loadSubjects() {
+    openData("data/subjects.bin").then(function (idx) {
+      SUBJ = idx;
+      window.ArachnidSubjects.mount(idx, { prefix: "subjects/", load: function (k) {
+        var f = subjectFile(k);
+        return f ? openData(f) : Promise.reject(new Error("no such subject"));
+      } });
+      setTimeout(function () {                 /* every subject saved for offline use, in the background */
+        var files = (SUBJ.subjects || []).map(function (s) { return subjectFile(s.key); }).filter(Boolean);
+        (function next(i) {
+          if (i >= files.length) return;
+          fetch(files[i], { cache: "no-cache" }).catch(function () {}).then(function () { setTimeout(function () { next(i + 1); }, 400); });
+        })(0);
+      }, 6000);
+    }).catch(function (err) {
+      var main = document.getElementById("subj-main");
+      main.textContent = "";
+      var e = h("div", "empty-state");
+      var missing = err && /HTTP 404/.test(err.message || "");
+      add(e, h("h2", null, missing ? "Subject notes come with the next publish" : "Can't load the subject notes"),
+          h("p", null, missing ? "The laptop adds them in its next nightly run." :
+            "You're offline and they haven't been saved on this device yet."));
+      add(main, e);
+    });
   }
 
   /* ---------------------------------------------------------------- News */

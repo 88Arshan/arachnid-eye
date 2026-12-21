@@ -17,6 +17,7 @@
 <link rel="preload" href="fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/source-serif-4-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="notes_app.css">
+<link rel="stylesheet" href="subjects_app.css">
 <link rel="stylesheet" href="app.css">
 </head>
 <body class="locked">
@@ -89,19 +90,21 @@
 </section>
 
 <section class="view" id="view-subjects" data-view="subjects" hidden>
-  <div class="wrap view-head"><h1 class="page-title">Subject notes</h1></div>
-  <div class="wrap">
-    <div class="soon">
-      <h2>Topic notes are next</h2>
-      <p>Polity, history, geography, science, art and culture, and economy will appear here as notes by topic, not
-        by book chapter.</p>
-      <ul>
-        <li>Tables you revise in one look, such as the Governors-General in order or national parks by state.</li>
-        <li>Timelines, such as 1857 from the first outbreak to the end.</li>
-        <li>Every point checked against its source, like your current affairs notes.</li>
-      </ul>
-    </div>
+  <div class="wrap view-head">
+    <h1 class="page-title">Subject notes</h1>
+    <p class="view-sub">Polity, history, geography, economy, science, art and culture by topic, from your checked book
+      facts.</p>
   </div>
+  <nav class="controls wrap" aria-label="Subject filters">
+    <input id="subj-search" type="search" placeholder="Search a topic, name, Article..." aria-label="Search subject notes">
+    <div class="toggles">
+      <button class="tog" id="subj-written" type="button">Written notes</button>
+      <button class="tog" id="subj-anki" type="button">Not in Anki yet</button>
+    </div>
+    <div class="chips" id="subj-chips" aria-label="Subject"></div>
+  </nav>
+  <section class="stats wrap" id="subj-stats" aria-live="polite"></section>
+  <div class="wrap subj" id="subj-main"><p class="loading">Loading the subject notes…</p></div>
 </section>
 
 <nav class="tabbar" aria-label="Sections">
@@ -117,6 +120,7 @@
 </nav>
 
 <script src="notes_app.js"></script>
+<script src="subjects_app.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

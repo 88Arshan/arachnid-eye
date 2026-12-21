@@ -1,5 +1,5 @@
-/* Arachnid Eye app shell: fonts, the scene, the app bar, tabs (top on PC, bottom on a phone), News and Subject
-   Notes. The notes themselves are styled by notes_app.css (shared with the laptop's preview page). */
+/* Arachnid Eye app shell: fonts, the scene, the app bar, tabs (top on PC, bottom on a phone) and News. The notes are
+   styled by notes_app.css and the subject notes by subjects_app.css (both shared with the laptop's pages). */
 @font-face { font-family: 'Inter'; font-weight: 400; font-display: swap; src: url('fonts/inter-latin-400-normal.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: 'Inter'; font-weight: 400; font-display: swap; src: url('fonts/inter-latin-ext-400-normal.woff2') format('woff2');
@@ -91,13 +91,6 @@ body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
 .verdict.good { color: var(--mint); border-color: rgba(77, 187, 147, 0.35); background: rgba(77, 187, 147, 0.08); }
 .verdict.wait { color: var(--amber); border-color: rgba(217, 164, 65, 0.3); background: rgba(217, 164, 65, 0.08); }
 
-/* ------------------------------------------------------------ Subject Notes (coming) */
-.soon { margin-top: 22px; max-width: 680px; padding: 22px 24px; border-radius: 12px; background: linear-gradient(180deg, rgba(17, 25, 48, 0.95), rgba(10, 15, 31, 0.95));
-        border: 1px solid var(--rule); border-left: 2px solid var(--cobalt); box-shadow: var(--shadow); color: var(--muted); }
-.soon h2 { margin: 0 0 8px; font: 600 22px/1.25 var(--serif); color: var(--silk); }
-.soon p { margin: 0 0 10px; }
-.soon ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
-
 /* ------------------------------------------------------------ bottom tab bar (phone) */
 /* ---------------------------------------------------------------- the lock (the app is private) */
 body.locked .appbar, body.locked .view, body.locked .tabbar { display: none !important; }
@@ -160,6 +153,5 @@ body:not(.locked) .lock { display: none; }
   .nday .date { display: flex; align-items: baseline; gap: 7px; }
   .ni { grid-template-columns: 44px minmax(0, 1fr); gap: 2px 10px; padding: 11px 13px 12px; }
   .ni-title { font-size: 15px; }
-  .soon { padding: 18px; }
 }
 @media (display-mode: standalone) { .install { display: none !important; } }

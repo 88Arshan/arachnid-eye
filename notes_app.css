@@ -48,6 +48,12 @@ button { font: inherit; color: inherit; }
 .brand-sub { color: var(--muted); font-weight: 500; font-size: 13px; }
 .brand h1, .page-title { font: 600 30px/1.1 var(--serif); margin: 1px 0 0; letter-spacing: -0.005em;
                          text-shadow: 0 2px 18px rgba(0, 0, 0, 0.9); }
+/* the laptop pages: Current affairs | Subjects */
+.sn-pc-links { margin-left: auto; display: flex; gap: 8px; align-self: center; }
+.sn-pc-links a, .sn-pc-links span { font: 500 13px/1 var(--sans); color: var(--muted); text-decoration: none; padding: 9px 12px; border: 1px solid var(--rule);
+                 border-radius: 8px; background: rgba(6, 10, 20, 0.72); }
+.sn-pc-links a:hover { color: var(--silk); }
+.sn-pc-links [aria-current=page] { color: var(--silk); border-color: rgba(242, 138, 145, 0.45); background: rgba(217, 52, 63, 0.16); }
 .sample { margin: 0 0 0 auto; max-width: 440px; padding: 10px 14px; border-left: 2px solid var(--amber);
           background: rgba(12, 14, 22, 0.96); border-radius: 0 8px 8px 0; color: var(--muted); font-size: 13px;
           line-height: 1.5; box-shadow: var(--shadow); }
